@@ -1748,7 +1748,12 @@ static void reload_opts(struct input_ctx *ictx, bool shutdown)
 #if HAVE_COCOA
     struct input_opts *opts = ictx->opts;
 
-    if (ictx->using_cocoa_media_keys != (opts->use_media_keys && !shutdown)) {
+    // --media-controls=no also keeps mpv out of the Now Playing widget
+    struct MPOpts *mpopts = mp_get_config_group(NULL, ictx->global, &mp_opt_root);
+    bool media_keys = opts->use_media_keys && mpopts->media_controls && !shutdown;
+    talloc_free(mpopts);
+
+    if (ictx->using_cocoa_media_keys != media_keys) {
         ictx->using_cocoa_media_keys = !ictx->using_cocoa_media_keys;
         if (ictx->using_cocoa_media_keys) {
             cocoa_init_media_keys();

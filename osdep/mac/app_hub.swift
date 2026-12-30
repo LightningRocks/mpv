@@ -38,6 +38,7 @@ class AppHub: NSObject {
 
     var isApplication: Bool { return NSApp is Application }
     var isBundle: Bool { return ProcessInfo.processInfo.environment["MPVBUNDLE"] == "true" }
+    var isDarkMode: Bool { return UserDefaults.standard.string(forKey: "AppleInterfaceStyle") == "Dark" }
     var openEvents: Int = 0
 
     private override init() {
@@ -119,10 +120,18 @@ class AppHub: NSObject {
     }
 
     func getIcon() -> NSImage {
-        guard let iconData = app_bridge_icon(), let icon = NSImage(data: iconData) else {
+        guard let iconData = app_bridge_icon(isDarkMode), let icon = NSImage(data: iconData) else {
             return NSImage(size: NSSize(width: 1, height: 1))
         }
         return icon
+    }
+
+    // edge-to-edge version of the icon, the Now Playing widget fills transparency with white
+    func getCover(dark: Bool) -> NSImage {
+        guard let coverData = app_bridge_cover(dark), let cover = NSImage(data: coverData) else {
+            return getIcon()
+        }
+        return cover
     }
 
     func getMacConf() -> UnsafePointer<m_sub_options>? {

@@ -1,0 +1,111 @@
+name: mac-app
+
+# Builds mpv.app for macOS 27 (Apple silicon) from the latest mpv source plus the
+# changes made in this fork. The fork itself doesn't need to be synced first.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  mac-app:
+    runs-on: xcode-27
+    env:
+      XCODE: Xcode_27.2
+      TARGET: "27.2"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Put this fork's changes on top of the latest mpv
+        run: |
+          git fetch --no-tags https://github.com/mpv-player/mpv.git master
+          LATEST="$(git rev-parse FETCH_HEAD)"
+          BASE="$(git merge-base HEAD "$LATEST")"
+          git diff --binary "$BASE" HEAD > "$RUNNER_TEMP/fork.patch"
+          git checkout --detach "$LATEST"
+          if ! git apply --3way "$RUNNER_TEMP/fork.patch"; then
+            echo "::error::mpv changed the same code as this fork, so the changes need updating."
+            exit 1
+          fi
+          git log -1 --format='Building mpv %h (%cd): %s'
+
+      - name: Choose Xcode version
+        run: sudo xcode-select -s "/Applications/$XCODE.app"
+
+      - name: Get cache config
+        id: cache_config
+        run: |
+          echo "timestamp=$(date +%s)" >> "$GITHUB_OUTPUT"
+          echo "prefix=$(brew --prefix)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore cache
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ${{ steps.cache_config.outputs.prefix }}/Cellar/libplacebo
+            ${{ steps.cache_config.outputs.prefix }}/Cellar/ffmpeg-full
+          key: mac-app-${{ steps.cache_config.outputs.timestamp }}
+          restore-keys: mac-app-
+
+      # Same packages as the macos job in build.yml
+      - name: Install dependencies
+        run: |
+          brew update
+          if brew list ffmpeg &> /dev/null; then brew unlink ffmpeg; fi
+          if brew list openssl@1.1 &> /dev/null; then brew rm openssl@1.1; fi
+          brew install -q autoconf automake curl pkgconf libtool python freetype fribidi little-cms2 \
+            luajit libass meson rust uchardet mujs molten-vk vulkan-loader vulkan-headers \
+            libarchive libbluray libcaca libcdio-paranoia libdvdnav libdvdread libsixel rubberband vapoursynth zimg
+          brew install -q --only-dependencies libplacebo
+          brew deps ffmpeg-full | grep -v "^libplacebo$" | xargs brew install -q
+          brew list libplacebo &>/dev/null && brew upgrade --fetch-HEAD libplacebo || brew install -q --HEAD libplacebo
+          brew link libplacebo
+          brew list ffmpeg-full &>/dev/null && brew upgrade --fetch-HEAD ffmpeg-full || brew install -q --HEAD ffmpeg-full
+          brew link ffmpeg-full
+          brew cleanup -s
+
+      - name: Build mpv
+        id: build
+        run: |
+          ./ci/build-macos.sh
+          cat build-details.md >> "$GITHUB_STEP_SUMMARY"
+        env:
+          TRAVIS_OS_NAME: xcode-27
+          SWIFT_FLAGS: "-target arm64-apple-macosx${{ env.TARGET }}"
+          MACOSX_DEPLOYMENT_TARGET: "${{ env.TARGET }}"
+          MACOS_TARGET_OS: macos-27-arm
+
+      - name: Create mpv.app
+        run: |
+          meson compile -C build macos-bundle
+          tar -czvf mpv.tar.gz -C build mpv.app
+
+      - name: Print meson log
+        if: ${{ failure() && steps.build.outcome == 'failure' }}
+        run: cat ./build/meson-logs/meson-log.txt
+
+      - name: Name the download
+        id: artifact
+        run: |
+          VER="$(grep VERSION "$(find . -path '*/common/version.h' -type f | head -n 1)" | cut -d'"' -f2)"
+          echo "name=mpv-$VER-macos-27-arm-dark-icon" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.artifact.outputs.name }}
+          path: |
+            mpv.tar.gz
+            build-details.md
+
+      - name: Save cache
+        uses: actions/cache/save@v6
+        if: always()
+        with:
+          path: |
+            ${{ steps.cache_config.outputs.prefix }}/Cellar/libplacebo
+            ${{ steps.cache_config.outputs.prefix }}/Cellar/ffmpeg-full
+          key: mac-app-${{ steps.cache_config.outputs.timestamp }}

@@ -24,7 +24,6 @@ class MenuBar: Menu, EventSubscriber {
     let servicesMenu = NSMenu(title: "Services")
     var menuConfigs: [Config] = []
     let dialog: Dialog
-    let appIcon: NSImage
     var path: String?
     var currentDir: URL? {
         guard let path = path, !path.isUrl() else { return nil }
@@ -37,7 +36,6 @@ class MenuBar: Menu, EventSubscriber {
         UserDefaults.standard.set(true, forKey: "NSDisabledDictationMenuItem")
         UserDefaults.standard.set(true, forKey: "NSDisabledCharacterPaletteMenuItem")
         NSWindow.allowsAutomaticWindowTabbing = false
-        appIcon = appHub.getIcon()
         dialog = Dialog(appHub.option)
 
         super.init(input: appHub.input, option: appHub.option)
@@ -224,7 +222,7 @@ class MenuBar: Menu, EventSubscriber {
     @objc func about() {
         NSApp.orderFrontStandardAboutPanel(options: [
             .applicationName: "mpv",
-            .applicationIcon: appIcon,
+            .applicationIcon: appHub.getIcon(),
             .applicationVersion: String(cString: swift_mpv_version),
             .init(rawValue: "Copyright"): String(cString: swift_mpv_copyright)
         ])

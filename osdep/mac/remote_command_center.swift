@@ -62,7 +62,12 @@ class RemoteCommandCenter: EventSubscriber {
     var coverPath: String?
     var cover: NSImage? { didSet { updateInfoCenter() } }
     var coverThumb: NSImage? { didSet { updateInfoCenter() } }
-    var defaultCover: NSImage
+    let defaultCoverLight: NSImage
+    let defaultCoverDark: NSImage
+    var defaultCover: NSImage { return appHub.isDarkMode ? defaultCoverDark : defaultCoverLight }
+
+    var isActive: Bool = false
+    var themeObserver: NSObjectProtocol?
 
     let queue: DispatchQueue = DispatchQueue(label: "io.mpv.remote.queue")
     var infoCenter: MPNowPlayingInfoCenter { return MPNowPlayingInfoCenter.default() }
@@ -70,7 +75,8 @@ class RemoteCommandCenter: EventSubscriber {
 
     init(_ appHub: AppHub) {
         self.appHub = appHub
-        defaultCover = appHub.getIcon()
+        defaultCoverLight = appHub.getCover(dark: false)
+        defaultCoverDark = appHub.getCover(dark: true)
 
         configs = [
             commandCenter.pauseCommand: Config(key: MP_KEY_PAUSEONLY, handler: keyHandler),
@@ -117,6 +123,8 @@ class RemoteCommandCenter: EventSubscriber {
     }
 
     func start() {
+        isActive = true
+
         for (cmd, config) in configs {
             cmd.isEnabled = true
             cmd.addTarget(handler: config.handler)
@@ -128,9 +136,23 @@ class RemoteCommandCenter: EventSubscriber {
             forName: NSApplication.willBecomeActiveNotification,
             object: nil,
             queue: nil) { _ in self.makeCurrent() }
+
+        // update the default cover when switching between light and dark mode
+        themeObserver = DistributedNotificationCenter.default().addObserver(
+            forName: .init("AppleInterfaceThemeChangedNotification"),
+            object: nil,
+            queue: .main) { _ in
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { self.updateInfoCenter() }
+            }
     }
 
     func stop() {
+        isActive = false
+        if let observer = themeObserver {
+            DistributedNotificationCenter.default().removeObserver(observer)
+            themeObserver = nil
+        }
+
         for (cmd, _) in configs {
             cmd.isEnabled = false
             cmd.removeTarget(nil)
@@ -147,12 +169,14 @@ class RemoteCommandCenter: EventSubscriber {
     }
 
     func makeCurrent() {
+        if !isActive { return }
         infoCenter.playbackState = .paused
         infoCenter.playbackState = .playing
         updateInfoCenter()
     }
 
     func updateInfoCenter() {
+        if !isActive { return }
         let cover = cover ?? coverThumb ?? defaultCover
         infoCenter.playbackState = isPaused ? .paused : .playing
         infoCenter.nowPlayingInfo = (infoCenter.nowPlayingInfo ?? [:]).merging([

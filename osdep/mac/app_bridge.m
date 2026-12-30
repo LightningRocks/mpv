@@ -111,9 +111,34 @@ static const char app_icon[] =
 #include "TOOLS/osxbundle/icon.icns.inc"
 ;
 
-NSData *app_bridge_icon(void)
+static const char app_icon_dark[] =
+#include "TOOLS/osxbundle/icon-dark.icns.inc"
+;
+
+static const char cover_light[] =
+#include "TOOLS/osxbundle/cover-light.png.inc"
+;
+
+static const char cover_dark[] =
+#include "TOOLS/osxbundle/cover-dark.png.inc"
+;
+
+static NSData *embedded_data(const char *data, size_t size)
 {
-    return [NSData dataWithBytesNoCopy:(void *)app_icon length:sizeof(app_icon) - 1 freeWhenDone:NO];
+    // size includes the terminating 0 byte of the string literal
+    return [NSData dataWithBytesNoCopy:(void *)data length:size - 1 freeWhenDone:NO];
+}
+
+NSData *app_bridge_icon(bool dark)
+{
+    return dark ? embedded_data(app_icon_dark, sizeof(app_icon_dark))
+                : embedded_data(app_icon, sizeof(app_icon));
+}
+
+NSData *app_bridge_cover(bool dark)
+{
+    return dark ? embedded_data(cover_dark, sizeof(cover_dark))
+                : embedded_data(cover_light, sizeof(cover_light));
 }
 
 void app_bridge_tarray_append(void *t, char ***a, int *i, char *s)
