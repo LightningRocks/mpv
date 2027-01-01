@@ -1,52 +1,48 @@
 name: mac-app
 
 # Run this one to get a new mpv.app. The fork doesn't need to be synced first.
-#
-# GitHub often has no free Apple silicon Mac. It then cancels the job after about 15
-# minutes without running anything, so each try below only starts if the one before
-# it was cancelled that way. A real build error stops here instead of trying again.
+# It starts mac-app-build, tries again while GitHub has no free Mac, and puts the
+# finished app on its own page.
 
 on:
   workflow_dispatch:
 
 permissions:
+  actions: write
   contents: read
 
+env:
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+
 jobs:
-  try-1:
-    uses: ./.github/workflows/mac-app-build.yml
+  mac-app:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v7
 
-  try-2:
-    needs: try-1
-    if: ${{ !cancelled() && needs.try-1.result == 'cancelled' }}
-    uses: ./.github/workflows/mac-app-build.yml
+      - name: Build, and try again while there is no free Mac
+        env:
+          BRANCH: ${{ github.ref_name }}
+          TAG: ${{ github.run_id }}-${{ github.run_attempt }}
+          RUN_FILE: ${{ runner.temp }}/build-run
+        run: bash ci/mac-app-retry.sh
 
-  try-3:
-    needs: try-2
-    if: ${{ !cancelled() && needs.try-2.result == 'cancelled' }}
-    uses: ./.github/workflows/mac-app-build.yml
+      - name: Get the finished app
+        id: app
+        run: |
+          gh run download "$(cat "$RUNNER_TEMP/build-run")" --dir app
+          echo "name=$(ls app | head -n 1)" >> "$GITHUB_OUTPUT"
 
-  try-4:
-    needs: try-3
-    if: ${{ !cancelled() && needs.try-3.result == 'cancelled' }}
-    uses: ./.github/workflows/mac-app-build.yml
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.app.outputs.name }}
+          path: app/${{ steps.app.outputs.name }}
 
-  try-5:
-    needs: try-4
-    if: ${{ !cancelled() && needs.try-4.result == 'cancelled' }}
-    uses: ./.github/workflows/mac-app-build.yml
-
-  try-6:
-    needs: try-5
-    if: ${{ !cancelled() && needs.try-5.result == 'cancelled' }}
-    uses: ./.github/workflows/mac-app-build.yml
-
-  try-7:
-    needs: try-6
-    if: ${{ !cancelled() && needs.try-6.result == 'cancelled' }}
-    uses: ./.github/workflows/mac-app-build.yml
-
-  try-8:
-    needs: try-7
-    if: ${{ !cancelled() && needs.try-7.result == 'cancelled' }}
-    uses: ./.github/workflows/mac-app-build.yml
+      - name: Stop the build too if this was cancelled
+        if: cancelled()
+        run: |
+          if [ -f "$RUNNER_TEMP/build-run" ]; then
+            gh run cancel "$(cat "$RUNNER_TEMP/build-run")" || true
+          fi

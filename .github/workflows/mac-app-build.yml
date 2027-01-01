@@ -1,10 +1,17 @@
 name: mac-app-build
+run-name: mac-app-build ${{ inputs.tag }}
 
 # Builds mpv.app for macOS 27 (Apple silicon) from the latest mpv source plus the
-# changes made in this fork. Started by mac-app.yml, not on its own.
+# changes made in this fork. Started by mac-app.yml, which tries again when GitHub
+# has no free Mac.
 
 on:
-  workflow_call:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Filled in by mac-app, leave empty
+        required: false
+        default: ''
 
 permissions:
   contents: read
